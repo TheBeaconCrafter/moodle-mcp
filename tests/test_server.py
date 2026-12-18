@@ -13,7 +13,7 @@ def _tools():
 
 def test_all_tools_registered():
     names = {t.name for t in _tools()}
-    assert len(names) == 17  # bump this when you add a tool
+    assert len(names) == 18  # bump this when you add a tool
     assert {"moodle_deadlines", "moodle_read", "moodle_functions"} <= names
 
 

@@ -993,3 +993,50 @@ def test_auth_with_an_empty_site_answer_stops(monkeypatch):
     with pytest.raises(SystemExit) as e:
         cli.main()
     assert "--url" in str(e.value.code)
+
+
+# ---------------------------------------------------------------- raw bytes for the agent's own machine
+
+
+def test_file_bytes_slices_rebuild_the_exact_file(fake_moodle, monkeypatch):
+    import base64
+    import hashlib
+
+    body = bytes(range(256)) * 40  # 10240 bytes of binary data
+    hits = []
+
+    def handler(req):
+        hits.append(str(req.url))
+        return httpx.Response(200, content=body, headers={"content-type": "application/pdf; charset=binary"})
+
+    monkeypatch.setattr(server, "_client", fake_moodle(handler))
+    monkeypatch.setattr(server, "_file_cache", {})
+    url = f"{SITE}/pluginfile.php/1/mod_resource/content/0/CHEM%20111%20notes.pdf"
+    rebuilt, offset = b"", 0
+    while offset is not None:
+        out = server.moodle_file_bytes(url, offset, 4000)
+        assert out["size"] == len(body) and out["mime_type"] == "application/pdf"
+        assert out["name"] == "CHEM 111 notes.pdf" and TOKEN not in str(out)
+        rebuilt += base64.b64decode(out["data_base64"])
+        offset = out["next_offset"]
+    assert rebuilt == body and out["sha256"] == hashlib.sha256(body).hexdigest()
+    assert len(hits) == 1  # slices come from the cached copy, not a new download each time
+
+
+def test_file_bytes_clamps_slices_and_refuses_other_sites(fake_moodle, monkeypatch):
+    monkeypatch.setattr(server, "_client", fake_moodle(lambda req: httpx.Response(200, content=b"x" * 10)))
+    monkeypatch.setattr(server, "_file_cache", {})
+    out = server.moodle_file_bytes(FILE, -5, 0)
+    assert out["offset"] == 0 and out["data_base64"] == "eA==" and out["next_offset"] == 1
+    assert server.moodle_file_bytes(FILE, 50)["data_base64"] == ""
+    bad = server.moodle_file_bytes("https://evil.example.com/pluginfile.php/1/x.pdf")
+    assert bad["errorcode"] == "badfileurl"
+
+
+def test_file_bytes_reports_moodle_json_errors(fake_moodle, monkeypatch):
+    err = b'{"error": "No access", "errorcode": "nopermissions"}'
+    monkeypatch.setattr(server, "_client", fake_moodle(
+        lambda req: httpx.Response(200, content=err, headers={"content-type": "application/json"})))
+    monkeypatch.setattr(server, "_file_cache", {})
+    out = server.moodle_file_bytes(FILE)
+    assert out["errorcode"] == "nopermissions" and server._file_cache == {}

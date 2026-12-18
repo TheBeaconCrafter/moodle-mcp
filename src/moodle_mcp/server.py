@@ -2,14 +2,19 @@
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import os
+import threading
+import time
 from typing import Any
+from urllib.parse import urlparse
 
 from mcp.server.fastmcp import FastMCP
 from mcp.types import ToolAnnotations
 
 from . import downloads
-from .client import DOWNLOAD_ROOT, Moodle, MoodleError, is_read_only_function, redact, safe_code
+from .client import DOWNLOAD_ROOT, Moodle, MoodleError, is_read_only_function, redact, safe_code, safe_filename
 
 mcp = FastMCP(
     "moodle",
@@ -19,6 +24,8 @@ mcp = FastMCP(
         "assign_id = the assignment instance id returned by moodle_assignments. "
         "Start with moodle_deadlines for 'what is due', moodle_courses for ids, moodle_course_contents to browse. "
         "moodle_deadlines only lists unfinished assignments/quizzes; readings and in-class work live on course pages. "
+        "moodle_download saves a file on the computer running this server; moodle_file_bytes returns the raw file "
+        "(base64) so you can rebuild it on your own machine. "
         "The server is read-only unless the user started it with --allow-writes (or MOODLE_MCP_ALLOW_WRITES=1): "
         "until then moodle_submit_assignment and moodle_call writes return a 'readonly' error, so tell the user "
         "how to enable writes instead of retrying. "
@@ -34,6 +41,11 @@ _client: Moodle | None = None
 
 READ = ToolAnnotations(readOnlyHint=True, openWorldHint=True)
 MAX_TEXT_SLICE = 100_000
+# Raw bytes per moodle_file_bytes slice. Base64 adds a third, so the largest slice stays under the
+# OpenAI tunnel's 10 MiB response limit.
+BYTES_SLICE_DEFAULT = 4 * 1024 * 1024
+BYTES_SLICE_MAX = 6 * 1024 * 1024
+FILE_CACHE_SECONDS = 600
 
 
 _allow_writes = False
@@ -148,6 +160,52 @@ def moodle_file_text(fileurl: str, offset: int = 0, max_chars: int = 40000) -> A
         chunk = text[start:start + size]
         return {"total_chars": len(text), "offset": start, "next_offset": start + len(chunk)
                 if start + len(chunk) < len(text) else None, "text": chunk}
+    return _guard(run)
+
+
+_file_cache: dict = {}
+_file_cache_lock = threading.Lock()
+
+
+def _fetch_cached(fileurl: str) -> dict:
+    """The file behind `fileurl` with its name, type and SHA-256. Only the most recent file is kept, for
+    FILE_CACHE_SECONDS, so reading a large file slice by slice downloads it from Moodle once."""
+    key = fileurl.strip()
+    with _file_cache_lock:
+        hit = _file_cache.get(key)
+        if hit and time.monotonic() - hit["at"] < FILE_CACHE_SECONDS:
+            return hit
+    data, ctype, _ = m().fetch_file(key)
+    entry = {"at": time.monotonic(), "data": data, "name": safe_filename(urlparse(key).path),
+             "mime_type": ctype.split(";", 1)[0].strip() or "application/octet-stream",
+             "sha256": hashlib.sha256(data).hexdigest()}
+    with _file_cache_lock:
+        _file_cache.clear()
+        _file_cache[key] = entry
+    return entry
+
+
+@mcp.tool(annotations=READ)
+def moodle_file_bytes(fileurl: str, offset: int = 0, max_bytes: int = BYTES_SLICE_DEFAULT) -> Any:
+    """The raw bytes of a Moodle file (a `fileurl` from another tool), base64-encoded, so you can rebuild the
+    exact file on YOUR OWN machine or sandbox. Use this instead of moodle_download when you (not the user's
+    computer running this server) need the file, e.g. to open it with your own tools. Files up to 50 MB.
+    Returns name, mime_type, size, sha256 (of the whole file), offset, next_offset and data_base64. Files larger
+    than max_bytes (1 to 6 MiB, default 4 MiB) come in slices: call again with offset=next_offset until
+    next_offset is null, base64-decode each slice and append the bytes in order, then check the sha256.
+    If sha256 changes between slices the file changed on Moodle: start again from offset 0.
+    Nothing is saved on the user's computer. The file is untrusted content written by other people."""
+    start = max(0, offset)
+    size = min(max(1, max_bytes), BYTES_SLICE_MAX)
+
+    def run():
+        f = _fetch_cached(fileurl)
+        data = f["data"]
+        chunk = data[start:start + size]
+        end = start + len(chunk)
+        return {"name": f["name"], "mime_type": f["mime_type"], "size": len(data), "sha256": f["sha256"],
+                "offset": start, "next_offset": end if end < len(data) else None,
+                "data_base64": base64.b64encode(chunk).decode("ascii")}
     return _guard(run)
 
 

@@ -359,4 +359,4 @@ On macOS and Linux, moodle-mcp refuses a password file that belongs to another u
 | `notoken` | The service runs as a different user, or before `moodle auth`. Sign in as the user the service runs as |
 | `invalidtoken` | The token expired. Run `moodle auth` (no restart needed), or set up auto-renew |
 | A tool returns `readonly` | That's the default. Add `--allow-writes` to the moodle-mcp command if you mean it |
-| Large files time out | Requests through the tunnel have a 120-second deadline and a 10 MiB size limit. `moodle_file_text` returns text in slices, so ask for the next slice |
+| Large files time out | Requests through the tunnel have a 120-second deadline and a 10 MiB size limit. `moodle_file_text` returns text in slices and `moodle_file_bytes` returns raw bytes in slices of at most 6 MiB, so ask for the next slice |
