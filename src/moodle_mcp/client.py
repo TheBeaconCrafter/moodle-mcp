@@ -39,7 +39,7 @@ PDF_MAX_PAGES = 1000
 TEXT_MAX_CHARS = 5_000_000
 
 # httpx logs every request URL at INFO, and file downloads carry the token in the query string.
-# FastMCP turns INFO logging on, so keep these loggers quiet.
+# The MCP server turns INFO logging on, so keep these loggers quiet.
 for _name in ("httpx", "httpcore"):
     logging.getLogger(_name).setLevel(logging.WARNING)
 

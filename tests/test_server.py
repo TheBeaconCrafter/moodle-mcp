@@ -18,7 +18,7 @@ def test_all_tools_registered():
 
 
 def test_only_the_writing_tools_are_marked_writable():
-    writable = {t.name for t in _tools() if not (t.annotations and t.annotations.readOnlyHint)}
+    writable = {t.name for t in _tools() if not (t.annotations and t.annotations.read_only_hint)}
     assert writable == WRITES
 
 
@@ -122,3 +122,17 @@ def test_http_mode_starts_with_a_token_or_explicit_no_auth(monkeypatch, capsys):
     monkeypatch.setenv("MOODLE_MCP_HTTP_TOKEN", "short")
     with pytest.raises(SystemExit):
         server.main(["--http", "--no-auth"])
+
+
+@pytest.mark.parametrize("mode", ["auto", "legacy"])
+def test_modern_and_legacy_clients_both_see_every_tool(mode):
+    """ChatGPT probes server/discover (the 2026 protocol) before falling back to initialize; both must list all tools."""
+    from mcp import Client
+
+    async def go():
+        async with Client(server.mcp, mode=mode) as c:
+            return c.protocol_version, {t.name for t in (await c.list_tools()).tools}
+
+    version, names = asyncio.run(go())
+    assert "moodle_file_bytes" in names and len(names) == len(_tools())
+    assert (version >= "2026") == (mode == "auto")

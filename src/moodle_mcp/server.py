@@ -10,13 +10,13 @@ import time
 from typing import Any
 from urllib.parse import urlparse
 
-from mcp.server.fastmcp import FastMCP
+from mcp.server.mcpserver import MCPServer
 from mcp.types import ToolAnnotations
 
 from . import downloads
 from .client import DOWNLOAD_ROOT, Moodle, MoodleError, is_read_only_function, redact, safe_code, safe_filename
 
-mcp = FastMCP(
+mcp = MCPServer(
     "moodle",
     instructions=(
         "Tools for the user's Moodle site, acting as the user with their own permissions. "
@@ -39,7 +39,7 @@ mcp = FastMCP(
 
 _client: Moodle | None = None
 
-READ = ToolAnnotations(readOnlyHint=True, openWorldHint=True)
+READ = ToolAnnotations(read_only_hint=True, open_world_hint=True)
 MAX_TEXT_SLICE = 100_000
 # Raw bytes per moodle_file_bytes slice. Base64 adds a third, so the largest slice stays under the
 # OpenAI tunnel's 10 MiB response limit.
@@ -209,7 +209,7 @@ def moodle_file_bytes(fileurl: str, offset: int = 0, max_bytes: int = BYTES_SLIC
     return _guard(run)
 
 
-@mcp.tool(annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=False, openWorldHint=True))
+@mcp.tool(annotations=ToolAnnotations(read_only_hint=False, destructive_hint=False, open_world_hint=True))
 def moodle_download(fileurl: str, dest_dir: str = DOWNLOAD_ROOT) -> Any:
     """Save a Moodle file (a `fileurl` from another tool) into ~/Downloads/Moodle and return the local path.
     dest_dir may name a subfolder of ~/Downloads/Moodle (e.g. 'CHEM 111'); anything outside it is refused.
@@ -245,7 +245,7 @@ def moodle_notifications(limit: int = 20, unread_only: bool = False) -> Any:
     return _guard(lambda: m().notifications(limit, unread_only))
 
 
-@mcp.tool(annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, openWorldHint=True))
+@mcp.tool(annotations=ToolAnnotations(read_only_hint=False, destructive_hint=True, open_world_hint=True))
 def moodle_submit_assignment(assign_id: int, text_html: str | None = None, file_paths: list[str] | None = None,
                              submit_for_grading: bool = False) -> Any:
     """Save the user's submission for an assignment: online text (HTML) and/or local files. This REPLACES the
@@ -268,7 +268,7 @@ def moodle_functions(match: str | None = None) -> Any:
     return _guard(lambda: m().functions(match))
 
 
-@mcp.tool(annotations=ToolAnnotations(readOnlyHint=False, destructiveHint=True, openWorldHint=True))
+@mcp.tool(annotations=ToolAnnotations(read_only_hint=False, destructive_hint=True, open_world_hint=True))
 def moodle_call(wsfunction: str, params: dict | None = None) -> Any:
     """Escape hatch: call a Moodle web-service function the token allows when no dedicated tool fits, e.g.
     wsfunction='mod_quiz_get_quizzes_by_courses', params={'courseids': [123]}. Nested params are fine.
@@ -340,10 +340,7 @@ def serve_http(port: int = 8765, path: str = "/mcp", no_auth: bool = False) -> N
         raise SystemExit(2)
     import uvicorn
 
-    mcp.settings.port = port
-    mcp.settings.streamable_http_path = path
-    mcp.settings.stateless_http = True
-    app = mcp.streamable_http_app()
+    app = mcp.streamable_http_app(streamable_http_path=path, stateless_http=True, host="127.0.0.1")
     if token:
         app = _bearer_guard(app, token)
     else:

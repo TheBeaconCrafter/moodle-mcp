@@ -230,7 +230,7 @@ Each request is a POST to Moodle's [web-service API](https://docs.moodle.org/dev
 | File | Job |
 | --- | --- |
 | [`client.py`](src/moodle_mcp/client.py) | One `call()` that POSTs to Moodle's REST endpoint, plus helpers that cut each response down to the fields worth reading (a single calendar event comes back with about 50). It also turns HTML into text and pulls text out of PDF, DOCX, PPTX and XLSX files. |
-| [`server.py`](src/moodle_mcp/server.py) | Wraps those helpers as MCP tools with [FastMCP](https://github.com/modelcontextprotocol/python-sdk). Claude reads each tool's docstring to decide when to call it, so the docstrings do real work. |
+| [`server.py`](src/moodle_mcp/server.py) | Wraps those helpers as MCP tools with the [MCP Python SDK](https://github.com/modelcontextprotocol/python-sdk) (`MCPServer`, mcp 2.x). Claude reads each tool's docstring to decide when to call it, so the docstrings do real work. |
 | [`cli.py`](src/moodle_mcp/cli.py) | The `moodle` command, built on the same client, for testing without Claude. |
 
 ## Make it your own
