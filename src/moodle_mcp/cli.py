@@ -204,6 +204,10 @@ def cmd_status(args) -> None:
         print(f"  Auto-renew: off. {who['auto_renew_problem']}")
     else:
         print("  Auto-renew: off. When the token expires, run `moodle auth` again; running servers pick it up.")
+    conn = who.get("connection") or {}
+    if conn.get("vpn_fallback") == "on":
+        print(f"  Connection: direct first; reads fall back to VPN interface {conn.get('interface')} "
+              f"({conn.get('detail')}). Last request went {conn.get('last_request_via')}.")
 
 
 def _print(obj) -> None:

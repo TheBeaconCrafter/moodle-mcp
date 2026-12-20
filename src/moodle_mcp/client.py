@@ -619,9 +619,15 @@ class Moodle:
             raise MoodleError(
                 "No Moodle token configured. Run `moodle auth` in a terminal to add one.", "notoken"
             )
+        # Direct first; reads may fall back to a VPN interface bound to this site only (see vpnfallback.py).
+        from . import vpnfallback
+        try:
+            transport = vpnfallback.make_transport(self.url)
+        except vpnfallback.VpnConfigError as e:
+            raise MoodleError(f"VPN fallback config is invalid: {e}", "vpnconfig") from None
         # No automatic redirects: a redirected POST would replay wstoken to wherever Location points.
         self.http = httpx.Client(timeout=httpx.Timeout(connect=10, read=60, write=60, pool=10), follow_redirects=False,
-                                 headers={"User-Agent": "moodle-mcp/0.1 (MoodleMobile)"})
+                                 headers={"User-Agent": "moodle-mcp/0.1 (MoodleMobile)"}, transport=transport)
         self._me: dict | None = None
 
     # -- raw ------------------------------------------------------------
@@ -738,7 +744,16 @@ class Moodle:
             "userid": m.get("userid"), "username": m.get("username"), "fullname": m.get("fullname"),
             "functions_available": len(m.get("functions", [])),
             **self.token_info(),
+            "connection": self.connection_info(),
         }
+
+    def connection_info(self) -> dict:
+        """Direct or VPN fallback: config summary and the path the last request took (no secrets)."""
+        from . import vpnfallback
+        t = getattr(self.http, "_transport", None)
+        if isinstance(t, vpnfallback.FallbackTransport):
+            return {**vpnfallback.describe(t.settings), "last_request_via": t.last_path}
+        return {"vpn_fallback": "off", "last_request_via": "direct"}
 
     def token_info(self) -> dict:
         """How old the saved token is and whether it can renew itself (no secrets)."""

@@ -303,6 +303,8 @@ In Claude Desktop, add `"args": ["--allow-writes"]` next to `"command"`. To go b
 | `accessexception` on one tool | Your school has switched that function off. `moodle functions` shows what's allowed |
 | A file says it can't extract text | Use `moodle download` and open the file instead |
 | A tool returns a `readonly` error | The server is read-only by default. Restart it with `--allow-writes` (or `MOODLE_MCP_ALLOW_WRITES=1`) if you want Claude to submit or write |
+| Moodle is sometimes only reachable through your school's VPN | On Linux, moodle-mcp can retry reads through an on-demand OpenVPN interface, bound to the Moodle site only. See [docs/vpn-fallback.md](docs/vpn-fallback.md) |
+| A tool returns a `vpnconfig` error | Your `~/.config/moodle-mcp/vpn.toml` (or the file it reuses) is invalid. The message says what to fix. See [docs/vpn-fallback.md](docs/vpn-fallback.md) |
 
 ## Staying signed in
 

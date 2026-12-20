@@ -15,6 +15,10 @@ def isolated_config(tmp_path, monkeypatch):
         monkeypatch.delenv(var, raising=False)
     # Never touch the real OS keychain, even with the keyring extra installed; tests that need one fake it.
     monkeypatch.setattr(mc, "_keyring", lambda: None)
+    # Never pick up a real VPN fallback config.
+    from moodle_mcp import vpnfallback
+    monkeypatch.setattr(vpnfallback, "DEFAULT_CONFIG", str(tmp_path / "no-vpn.toml"))
+    monkeypatch.delenv("MOODLE_MCP_VPN_CONFIG", raising=False)
     return path
 
 
